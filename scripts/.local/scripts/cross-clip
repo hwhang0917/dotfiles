@@ -10,6 +10,10 @@ set -eu
 # Headless paste tuning (override via env). *_DS values are deciseconds (stty units).
 OSC52_REPLY_TIMEOUT_DS="${CROSS_CLIP_OSC52_TIMEOUT_DS:-20}"  # wait for the terminal to start answering
 OSC52_REPLY_GAP_DS="${CROSS_CLIP_OSC52_GAP_DS:-3}"           # silence that ends the answer
+# A headless host has no clipboard of its own: copies are also kept here so
+# cross-paste still works when the terminal won't answer a clipboard read.
+# Prefers the per-user runtime dir (in memory, cleared at logout) when there is one.
+CLIP_FALLBACK_FILE="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/cross-clip/clipboard"
 TMUX_CLIPBOARD_WAIT="${CROSS_CLIP_TMUX_WAIT:-0.5}"           # seconds for the terminal to answer tmux
 
 show_usage() {
@@ -22,14 +26,16 @@ show_usage() {
     echo "  - macOS: 'pbcopy' / 'pbpaste'"
     echo "  - Linux Wayland: 'wl-copy' / 'wl-paste'"
     echo "  - Linux X11: 'xclip'"
-    echo "  - Linux headless / SSH: OSC 52 via the terminal emulator (through tmux if inside it)"
+    echo "  - Linux headless / SSH: OSC 52 via the terminal (through tmux if inside it), else last local copy"
     exit 1
 }
 
 # Headless copy (e.g. over SSH): OSC 52 asks the terminal emulator itself to
 # set the clipboard. Written to the tty because stdout may be a pipe.
 osc52_copy() {
-    printf '\033]52;c;%s\a' "$(base64 | tr -d '\n')" > /dev/tty
+    mkdir -p "$(dirname "$CLIP_FALLBACK_FILE")"
+    (umask 077; cat > "$CLIP_FALLBACK_FILE")
+    printf '\033]52;c;%s\a' "$(base64 < "$CLIP_FALLBACK_FILE" | tr -d '\n')" > /dev/tty
 }
 
 # Headless paste: ask the terminal emulator for its clipboard and read the
@@ -51,6 +57,11 @@ osc52_paste() {
         *) return 1 ;;
     esac
     printf '%s' "${reply##*;}" | tr -d '\007\033\\' | base64 -d
+}
+
+# Terminal clipboard if it answers, else the last thing copied on this host
+headless_paste() {
+    osc52_paste || cat "$CLIP_FALLBACK_FILE"
 }
 
 # Inside tmux the terminal's answer arrives asynchronously as a new buffer;
@@ -80,7 +91,7 @@ detect_clipboard_command() {
                 # Headless: -w also forwards the buffer to the outer terminal's clipboard
                 [ "$1" = "copy" ] && echo "tmux load-buffer -w -" || echo "tmux_paste"
             else
-                [ "$1" = "copy" ] && echo "osc52_copy" || echo "osc52_paste"
+                [ "$1" = "copy" ] && echo "osc52_copy" || echo "headless_paste"
             fi
             ;;
         *)
@@ -145,7 +156,7 @@ do_paste() {
     if ! content=$(eval "$paste_cmd" 2>/dev/null); then
         echo "ERROR: Failed to retrieve clipboard content" >&2
         echo "The clipboard might be empty or the clipboard service might be unavailable" >&2
-        echo "Over SSH, the terminal emulator must allow OSC 52 clipboard reads" >&2
+        echo "Headless: the terminal did not answer an OSC 52 read and nothing was copied on this host" >&2
         exit 1
     fi
 
