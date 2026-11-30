@@ -7,6 +7,11 @@
 
 set -eu
 
+# Headless paste tuning (override via env). *_DS values are deciseconds (stty units).
+OSC52_REPLY_TIMEOUT_DS="${CROSS_CLIP_OSC52_TIMEOUT_DS:-20}"  # wait for the terminal to start answering
+OSC52_REPLY_GAP_DS="${CROSS_CLIP_OSC52_GAP_DS:-3}"           # silence that ends the answer
+TMUX_CLIPBOARD_WAIT="${CROSS_CLIP_TMUX_WAIT:-0.5}"           # seconds for the terminal to answer tmux
+
 show_usage() {
     echo "Usage: cross-copy [text]           (or: echo 'text' | cross-copy)"
     echo "       cross-paste [--quote|-q] [--escape|-e]"
@@ -17,7 +22,43 @@ show_usage() {
     echo "  - macOS: 'pbcopy' / 'pbpaste'"
     echo "  - Linux Wayland: 'wl-copy' / 'wl-paste'"
     echo "  - Linux X11: 'xclip'"
+    echo "  - Linux headless / SSH: OSC 52 via the terminal emulator (through tmux if inside it)"
     exit 1
+}
+
+# Headless copy (e.g. over SSH): OSC 52 asks the terminal emulator itself to
+# set the clipboard. Written to the tty because stdout may be a pipe.
+osc52_copy() {
+    printf '\033]52;c;%s\a' "$(base64 | tr -d '\n')" > /dev/tty
+}
+
+# Headless paste: ask the terminal emulator for its clipboard and read the
+# answer back from the tty. Only works if the terminal allows OSC 52 reads.
+osc52_paste() {
+    saved_tty=$(stty -g < /dev/tty) || return 1
+    trap 'stty "$saved_tty" < /dev/tty' EXIT INT TERM
+    stty raw -echo min 0 time "$OSC52_REPLY_TIMEOUT_DS" < /dev/tty
+    printf '\033]52;c;?\a' > /dev/tty
+    reply=$(dd bs=1 count=1 2>/dev/null < /dev/tty)
+    stty time "$OSC52_REPLY_GAP_DS" < /dev/tty
+    reply="$reply$(cat < /dev/tty)"
+    stty "$saved_tty" < /dev/tty
+    trap - EXIT INT TERM
+
+    # A complete answer is ESC ] 52 ; c ; <base64> terminated by BEL or ESC \
+    case "$reply" in
+        *"$(printf '\a')"|*"$(printf '\033')\\") ;;
+        *) return 1 ;;
+    esac
+    printf '%s' "${reply##*;}" | tr -d '\007\033\\' | base64 -d
+}
+
+# Inside tmux the terminal's answer arrives asynchronously as a new buffer;
+# if it never comes, this falls back to the newest existing tmux buffer.
+tmux_paste() {
+    tmux refresh-client -l 2>/dev/null || true
+    sleep "$TMUX_CLIPBOARD_WAIT"
+    tmux save-buffer -
 }
 
 # Prints the platform clipboard command for $1 (copy|paste)
@@ -35,9 +76,11 @@ detect_clipboard_command() {
                 [ "$1" = "copy" ] && echo "wl-copy" || echo "wl-paste"
             elif [ -n "${DISPLAY:-}" ]; then
                 [ "$1" = "copy" ] && echo "xclip -selection clipboard" || echo "xclip -selection clipboard -o"
+            elif [ -n "${TMUX:-}" ]; then
+                # Headless: -w also forwards the buffer to the outer terminal's clipboard
+                [ "$1" = "copy" ] && echo "tmux load-buffer -w -" || echo "tmux_paste"
             else
-                echo "ERROR: No display server detected (neither Wayland nor X11)" >&2
-                return 1
+                [ "$1" = "copy" ] && echo "osc52_copy" || echo "osc52_paste"
             fi
             ;;
         *)
@@ -102,6 +145,7 @@ do_paste() {
     if ! content=$(eval "$paste_cmd" 2>/dev/null); then
         echo "ERROR: Failed to retrieve clipboard content" >&2
         echo "The clipboard might be empty or the clipboard service might be unavailable" >&2
+        echo "Over SSH, the terminal emulator must allow OSC 52 clipboard reads" >&2
         exit 1
     fi
 
