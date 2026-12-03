@@ -1,5 +1,5 @@
 command_timeout = 5000
-scan_timeout = 30
+scan_timeout = 500
 
 [aws]
 disabled = true
