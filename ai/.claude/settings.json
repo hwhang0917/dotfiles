@@ -64,6 +64,7 @@
     }
   },
   "effortLevel": "high",
+  "feedbackDrafts": "off",
   "tui": "fullscreen",
   "theme": "auto",
   "switchModelsOnFlag": true,
