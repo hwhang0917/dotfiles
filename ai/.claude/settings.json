@@ -24,11 +24,11 @@
     "context7@claude-plugins-official": true,
     "gopls-lsp@claude-plugins-official": true,
     "ponytail@ponytail": true,
-    "rust-analyzer-lsp@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": false,
     "superpowers@claude-plugins-official": true,
-    "clangd-lsp@claude-plugins-official": true,
+    "clangd-lsp@claude-plugins-official": false,
     "humanize-korean@im-not-ai": true,
-    "diagram-design@diagram-design": true,
+    "diagram-design@diagram-design": false,
     "cc-plugin-you-should-know@builtin": true
   },
   "extraKnownMarketplaces": {
@@ -63,8 +63,8 @@
       }
     }
   },
-  "effortLevel": "high",
   "feedbackDrafts": "off",
+  "effortLevel": "high",
   "tui": "fullscreen",
   "theme": "auto",
   "switchModelsOnFlag": true,
