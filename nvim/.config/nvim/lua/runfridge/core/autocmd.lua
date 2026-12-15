@@ -10,7 +10,8 @@ local api = vim.api
 -- Highlight on yank
 api.nvim_create_autocmd("TextYankPost", {
 	callback = function()
-		vim.highlight.on_yank()
+		-- hl_op replaced on_yank in Nvim 0.13; fall back for machines on 0.11/0.12
+		(vim.hl.hl_op or vim.hl.on_yank)()
 	end,
 })
 
