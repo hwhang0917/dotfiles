@@ -75,6 +75,20 @@ wait_for() {
     return 1
 }
 
+# `ssh -G` exits 0 for any name, so it cannot tell a typo from an alias. A name
+# counts as known when the SSH config maps it to a different HostName, or when
+# it resolves on its own.
+# ponytail: an alias with no HostName that only resolves through its
+# ProxyJump/ProxyCommand is rejected; add HostName to it if that ever bites.
+ssh_host_known() {
+    local host="$1" configured_hostname
+    configured_hostname=$(ssh -G "${host}" 2>/dev/null | awk '$1 == "hostname" { print $2 }')
+    if [[ -n "${configured_hostname}" && "${configured_hostname,,}" != "${host,,}" ]]; then
+        return 0
+    fi
+    getent hosts "${host}" >/dev/null 2>&1
+}
+
 require_free_port() {
     local port="$1" holder_pid
     port_in_use "${port}" || return 0
@@ -96,8 +110,8 @@ tunnel_open() {
 
     require_free_port "${port}"
 
-    if ! ssh -G "${host}" >/dev/null 2>&1; then
-        die "SSH host alias '${host}' not found in ~/.ssh/config"
+    if ! ssh_host_known "${host}"; then
+        die "'${host}' is not an alias in your SSH config and does not resolve as a hostname"
     fi
 
     # Stale control socket from an unclean exit would make ssh refuse to start.
