@@ -19,17 +19,6 @@ $script:WingetTimeoutSec = 180
 
 # ── Prompts (gum with Read-Host fallback) ─────────────────────
 
-function Invoke-Confirm {
-    param([string]$Prompt)
-    if ($script:HasGum) {
-        gum confirm $Prompt
-        return $LASTEXITCODE -eq 0
-    } else {
-        $choice = Read-Host "$Prompt [Y/n]"
-        return (-not $choice -or $choice -match '^[Yy]')
-    }
-}
-
 function Invoke-ChooseMany {
     param(
         [string]$Header,
@@ -38,13 +27,13 @@ function Invoke-ChooseMany {
     )
 
     if ($script:HasGum) {
-        $args_ = @("--no-limit", "--header", $Header)
+        $gumArgs = @("--no-limit", "--header", $Header)
         if ($Selected.Count -gt 0) {
-            $args_ += @("--selected", ($Selected -join ","))
+            $gumArgs += @("--selected", ($Selected -join ","))
         }
         # Items go as arguments: piping them over stdin from PowerShell left gum
         # waiting for input instead of drawing the picker
-        $result = gum choose @args_ @Items
+        $result = gum choose @gumArgs @Items
         if ($LASTEXITCODE -ne 0) { return @() }
         return @($result)
     } else {
@@ -54,17 +43,17 @@ function Invoke-ChooseMany {
             $marker = if ($Selected -contains $item) { "*" } else { " " }
             Write-Host "  [$marker] $item"
         }
-        $input = Read-Host ">"
-        if ($input -eq "all") { return $Items }
-        if (-not $input) { return @() }
-        return @($input -split '\s+')
+        $answer = Read-Host ">"
+        if ($answer -eq "all") { return $Items }
+        if (-not $answer) { return @() }
+        return @($answer -split '\s+')
     }
 }
 
-# ── Gum bootstrap ────────────────────────────────────────────
+# ── Gum detection ────────────────────────────────────────────
 
 # Use gum for prompts when it's already installed; Read-Host otherwise
-function Install-Gum {
+function Find-Gum {
     if (Get-Command gum -ErrorAction SilentlyContinue) {
         $script:HasGum = $true
         Write-Info "Using gum for prompts"
@@ -282,7 +271,7 @@ function Main {
     Write-Host ([char]0x255A + ([string][char]0x2550) * 39 + [char]0x255D)
     Write-Host ""
 
-    Install-Gum
+    Find-Gum
     Install-Tools
     Install-NodeLTS
     Initialize-Submodules

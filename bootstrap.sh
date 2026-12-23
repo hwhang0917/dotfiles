@@ -9,6 +9,9 @@ STARSHIP_INSTALL_URL="https://starship.rs/install.sh"
 ZOXIDE_INSTALL_URL="https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh"
 FNM_INSTALL_URL="https://fnm.vercel.app/install"
 
+# Model the claude-model git filter pins ai/.claude/settings.json to
+CLAUDE_CANONICAL_MODEL="fable"
+
 RED='\e[31m'
 GREEN='\e[32m'
 YELLOW='\e[33m'
@@ -34,19 +37,8 @@ trap cleanup EXIT
 
 # ── Prompts (gum with read fallback) ──────────────────────────
 
-confirm() {
-    local prompt="$1"
-    if $HAS_GUM; then
-        gum confirm "$prompt"
-    else
-        read -rp "$prompt [Y/n]: " choice
-        choice="${choice:-y}"
-        [[ "$choice" =~ ^[Yy] ]]
-    fi
-}
-
-# Multi-select from a list. Pre-selected items passed via --selected (comma-separated).
-# Prints selected items, one per line.
+# Multi-select from a list. Prints selected items, one per line.
+# Usage: choose_many <header> <comma-separated pre-selected items> <items...>
 choose_many() {
     local header="$1"
     shift
@@ -94,23 +86,50 @@ choose_many() {
 
 # ── Utilities ─────────────────────────────────────────────────
 
+# Usage: contains <needle> <items...>
+contains() {
+    local needle="$1" item
+    shift
+    for item in "$@"; do
+        [[ "$item" == "$needle" ]] && return 0
+    done
+    return 1
+}
+
+# Prints the first available package manager, or nothing.
+detect_package_manager() {
+    local manager
+    for manager in pacman dnf apt brew; do
+        if command -v "$manager" &>/dev/null; then
+            echo "$manager"
+            return
+        fi
+    done
+}
+
 install_pkg() {
     local pkg="$1"
-    if command -v pacman &>/dev/null; then
-        $SUDO pacman -S --needed --noconfirm "$pkg"
-    elif command -v dnf &>/dev/null; then
-        $SUDO dnf install -y --setopt=install_weak_deps=False "$pkg" || {
-            # stow/gum may need EPEL
-            $SUDO dnf install -y epel-release &>/dev/null
-            $SUDO dnf install -y --setopt=install_weak_deps=False "$pkg"
-        }
-    elif command -v apt &>/dev/null; then
-        $SUDO apt update -qq && $SUDO apt install -y "$pkg"
-    elif command -v brew &>/dev/null; then
-        brew install "$pkg"
-    else
-        return 1
-    fi
+    case "$(detect_package_manager)" in
+        pacman)
+            $SUDO pacman -S --needed --noconfirm "$pkg"
+            ;;
+        dnf)
+            $SUDO dnf install -y --setopt=install_weak_deps=False "$pkg" || {
+                # stow/gum may need EPEL
+                $SUDO dnf install -y epel-release &>/dev/null
+                $SUDO dnf install -y --setopt=install_weak_deps=False "$pkg"
+            }
+            ;;
+        apt)
+            $SUDO apt update -qq && $SUDO apt install -y "$pkg"
+            ;;
+        brew)
+            brew install "$pkg"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
 }
 
 check_dependencies() {
@@ -184,10 +203,10 @@ detect_platform() {
     esac
 }
 
-# ── Gum bootstrap ────────────────────────────────────────────
+# ── Gum detection ────────────────────────────────────────────
 
 # Use gum for prompts when it's already installed; plain read otherwise
-ensure_gum() {
+detect_gum() {
     if ! $IS_TTY; then
         log_warn "No TTY detected, falling back to basic prompts"
         return
@@ -216,43 +235,19 @@ pkg_name() {
 # ── Tool installation ─────────────────────────────────────────
 
 install_tool() {
-    local tool="$1" platform="$2"
+    local tool="$1" pkg
+    pkg=$(pkg_name "$(detect_package_manager)" "$tool")
 
-    # Try package manager first
-    case "$platform" in
-        linux|wsl)
-            if command -v pacman &>/dev/null; then
-                local pkg; pkg=$(pkg_name pacman "$tool")
-                if [[ -n "$pkg" ]]; then
-                    try_install "$tool" $SUDO pacman -S --needed --noconfirm "$pkg"
-                    return
-                fi
-            elif command -v dnf &>/dev/null; then
-                local pkg; pkg=$(pkg_name dnf "$tool")
-                if [[ -n "$pkg" ]]; then
-                    try_install "$tool" $SUDO dnf install -y "$pkg"
-                    return
-                fi
-            elif command -v apt &>/dev/null; then
-                local pkg; pkg=$(pkg_name apt "$tool")
-                if [[ -n "$pkg" ]]; then
-                    try_install "$tool" $SUDO apt install -y "$pkg"
-                    return
-                fi
-            fi
-            ;;
-        macos)
-            if command -v brew &>/dev/null; then
-                local pkg; pkg=$(pkg_name brew "$tool")
-                if [[ -n "$pkg" ]]; then
-                    try_install "$tool" brew install "$pkg"
-                    return
-                fi
-            fi
-            ;;
-    esac
+    if [[ -n "$pkg" ]]; then
+        try_install "$tool" install_pkg "$pkg"
+    else
+        install_tool_from_upstream "$tool"
+    fi
+}
 
-    # Fallback to install scripts
+# For tools the package manager doesn't ship
+install_tool_from_upstream() {
+    local tool="$1"
     case "$tool" in
         starship) try_install starship download_and_exec "$STARSHIP_INSTALL_URL" sh -s -- -y ;;
         zoxide)   try_install zoxide download_and_exec "$ZOXIDE_INSTALL_URL" sh ;;
@@ -271,7 +266,6 @@ install_tool() {
 }
 
 install_optional_deps() {
-    local platform="$1"
     local all_deps=(fzf zoxide eza bat starship fnm)
 
     log_step "Checking optional dependencies..."
@@ -291,7 +285,7 @@ install_optional_deps() {
     [[ -z "$selected" ]] && return
 
     while IFS= read -r tool; do
-        [[ -n "$tool" ]] && install_tool "$tool" "$platform"
+        [[ -n "$tool" ]] && install_tool "$tool"
     done <<< "$selected"
 }
 
@@ -316,47 +310,49 @@ stow_package() {
     fi
 }
 
-interactive_stow() {
+# Prints the stow packages relevant to a platform, one per line.
+stowable_packages() {
     local platform="$1"
 
-    # Packages excluded per platform (not relevant or managed differently)
     local -a windows_only=(autohotkey glzr wt JetBrains windows)
     local -a linux_only=(hypr sway kime)
-    local -a skip=(assets src bin .claude)
+    local -a not_stowable=(assets)
 
     case "$platform" in
-        linux)  skip+=("${windows_only[@]}") ;;
-        wsl)    skip+=("${windows_only[@]}" "${linux_only[@]}") ;;
-        macos)  skip+=("${windows_only[@]}" "${linux_only[@]}" chromium) ;;
+        linux)  not_stowable+=("${windows_only[@]}") ;;
+        wsl)    not_stowable+=("${windows_only[@]}" "${linux_only[@]}") ;;
+        macos)  not_stowable+=("${windows_only[@]}" "${linux_only[@]}" chromium) ;;
     esac
 
-    # Build available list filtered by platform
-    local available=()
+    local dir dir_name
     for dir in "$DOTFILES_DIR"/*/; do
-        local dir_name
         dir_name=$(basename "$dir")
-        local dominated=false
-        for s in "${skip[@]}"; do
-            [[ "$dir_name" == "$s" ]] && dominated=true && break
-        done
-        $dominated && continue
-        available+=("$dir_name")
+        contains "$dir_name" "${not_stowable[@]}" || echo "$dir_name"
     done
+}
 
-    # Platform-suggested packages (pre-selected in gum)
-    local suggested=()
-    local common=(git zsh tmux nvim vim scripts tig yazi bat starship)
-    suggested+=("${common[@]}")
+# Prints the packages pre-selected for a platform, comma-separated.
+suggested_packages() {
+    local platform="$1"
+    local suggested=(git zsh tmux nvim vim scripts tig yazi bat starship)
 
     case "$platform" in
         linux)  suggested+=(hypr sway ghostty kime) ;;
         macos)  suggested+=(ghostty) ;;
     esac
 
+    (IFS=,; echo "${suggested[*]}")
+}
+
+interactive_stow() {
+    local platform="$1"
     log_step "Platform detected: $platform"
 
+    local available=()
+    mapfile -t available < <(stowable_packages "$platform")
+
     local selected
-    selected=$(choose_many "Select packages to stow:" "$(IFS=,; echo "${suggested[*]}")" "${available[@]}") || return 0
+    selected=$(choose_many "Select packages to stow:" "$(suggested_packages "$platform")" "${available[@]}") || return 0
 
     [[ -z "$selected" ]] && return
 
@@ -381,7 +377,7 @@ setup_git_config() {
 setup_git_filters() {
     log_step "Registering git clean filters..."
     git -C "$DOTFILES_DIR" config filter.claude-model.clean \
-        'jq --indent 2 '\''.model = "fable"'\'''
+        "jq --indent 2 '.model = \"$CLAUDE_CANONICAL_MODEL\"'"
     git -C "$DOTFILES_DIR" config filter.claude-model.smudge cat
     log_info "claude-model filter registered"
 }
@@ -400,9 +396,9 @@ main() {
     local platform
     platform=$(detect_platform)
 
-    ensure_gum
+    detect_gum
     init_submodules
-    install_optional_deps "$platform"
+    install_optional_deps
     interactive_stow "$platform"
     setup_git_config
     setup_git_filters
