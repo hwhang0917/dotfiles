@@ -15,7 +15,7 @@ return {
 				html = { "prettier" },
 				css = { "prettier" },
 				vue = { "prettier" },
-                go = { "gopls", "goimports" },
+				go = { "gopls", "goimports" },
 			},
 			format_on_save = function(bufnr)
 				-- jdtls / kotlin_lsp would reformat whole files via lsp_fallback; leave JVM code alone

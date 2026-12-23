@@ -5,10 +5,7 @@ vim.g.loaded_ruby_provider = 0
 vim.g.loaded_perl_provider = 0
 vim.g.loaded_node_provider = 0
 
-local utils = require("runfridge.utils")
-local operating_system = utils.get_os()
-
-if operating_system == "windows" then
+if vim.fn.has("win32") == 1 then
 	vim.opt.shell = "cmd.exe"
 	vim.opt.shellcmdflag = "/c"
 end
@@ -31,11 +28,7 @@ vim.opt.wrap = false
 vim.opt.swapfile = false
 vim.opt.backup = false
 
-if operating_system == "windows" then
-	vim.opt.undodir = os.getenv("USERPROFILE") .. "/.vim/undodir"
-else
-	vim.opt.undodir = os.getenv("HOME") .. "/.vim/undodir"
-end
+vim.opt.undodir = vim.uv.os_homedir() .. "/.vim/undodir"
 vim.opt.undofile = true
 
 vim.opt.hlsearch = false

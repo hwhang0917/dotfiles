@@ -38,7 +38,7 @@
 
 ## Local Configuration
 
-Machine-specific settings (LLM model, backend URL, etc.) are stored in a gitignored file.
+Machine-specific settings (colorscheme, transparency) are stored in a gitignored file.
 
 ```sh
 cp lua/runfridge/local.lua.example lua/runfridge/local.lua
@@ -48,13 +48,12 @@ Edit `local.lua` to match your setup:
 
 ```lua
 return {
-    llm_model = "qwen2.5-coder:1.5b-base",
-    llm_backend = "ollama",
-    llm_url = "http://localhost:11434",
+    theme = "rose-pine",
+    transparent = true,
 }
 ```
 
-> Requires [Ollama](https://ollama.com/) running locally with the configured model pulled.
+Available themes are listed in `local.lua.example`.
 
 ## Testing with Docker
 

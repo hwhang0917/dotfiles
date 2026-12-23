@@ -34,6 +34,13 @@ if require("runfridge.utils").is_git_repo() then
 	})
 end
 
+local fzf_native_build
+if vim.fn.executable("make") == 1 then
+	fzf_native_build = "make"
+elseif vim.fn.executable("cmake") == 1 then
+	fzf_native_build = "cmake -S. -Bbuild -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release"
+end
+
 return {
 	"nvim-telescope/telescope.nvim",
 	version = "*",
@@ -41,11 +48,8 @@ return {
 		{ "nvim-lua/plenary.nvim" },
 		{
 			"nvim-telescope/telescope-fzf-native.nvim",
-			build = vim.fn.executable("make") == 1 and "make"
-				or vim.fn.executable("cmake") == 1
-					and "cmake -S. -Bbuild -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release"
-				or nil,
-			enabled = vim.fn.executable("make") == 1 or vim.fn.executable("cmake") == 1,
+			build = fzf_native_build,
+			enabled = fzf_native_build ~= nil,
 		},
 	},
 	cmd = "Telescope",

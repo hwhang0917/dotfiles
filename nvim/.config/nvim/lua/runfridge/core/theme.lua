@@ -1,8 +1,7 @@
 local utils = require("runfridge.utils")
 local cfg = utils.local_config()
 
-local theme = cfg.theme or "rose-pine"
-local transparent = cfg.transparent
+local theme = cfg.theme
 
 -- Statusline
 local os_icons = { Windows_NT = "", Linux = "", Darwin = "" }
@@ -17,7 +16,7 @@ vim.api.nvim_create_autocmd("User", {
     callback = function()
         require("lazy").load({ plugins = { theme } })
         vim.cmd.colorscheme(theme)
-        if transparent then
+        if cfg.transparent then
             utils.apply_transparency(theme)
         end
     end,
@@ -26,4 +25,4 @@ vim.api.nvim_create_autocmd("User", {
 -- Toggle transparency
 vim.keymap.set("n", "<leader>tt", function()
     utils.toggle_transparency(theme)
-end, { noremap = true, silent = true })
+end, { silent = true })
