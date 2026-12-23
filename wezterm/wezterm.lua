@@ -1,6 +1,9 @@
--- This is needed for Wezterm API
 local wezterm = require("wezterm")
 local config = wezterm.config_builder()
+
+local FONT_FAMILY = "FiraCode Nerd Font Ret"
+local TRANSLUCENT_OPACITY = 0.9
+local OPAQUE_OPACITY = 1.0
 
 -- =============================================================================
 -- Shell
@@ -24,7 +27,7 @@ config.front_end = "WebGpu"
 
 config.color_scheme = "rose-pine-dawn"
 config.window_decorations = "RESIZE"
-config.window_background_opacity = 0.9
+config.window_background_opacity = TRANSLUCENT_OPACITY
 
 -- Rose Pine Dawn palette
 local palette = {
@@ -38,7 +41,7 @@ local palette = {
 config.window_frame = {
     active_titlebar_bg = palette.base,
     inactive_titlebar_bg = palette.base,
-    font = wezterm.font({ family = "FiraCode Nerd Font Ret", weight = "Bold" }),
+    font = wezterm.font({ family = FONT_FAMILY, weight = "Bold" }),
     font_size = 11,
 }
 
@@ -74,7 +77,7 @@ config.colors = {
 -- =============================================================================
 
 config.font = wezterm.font_with_fallback({
-    { family = "FiraCode Nerd Font Ret" },
+    { family = FONT_FAMILY },
     "D2Coding ligature",
     "Segoe UI Emoji",
 })
@@ -119,11 +122,8 @@ config.keys = {
         mods = "CTRL|SHIFT",
         action = wezterm.action_callback(function(window, _)
             local overrides = window:get_config_overrides() or {}
-            if overrides.window_background_opacity == 1.0 then
-                overrides.window_background_opacity = 0.9
-            else
-                overrides.window_background_opacity = 1.0
-            end
+            local is_opaque = overrides.window_background_opacity == OPAQUE_OPACITY
+            overrides.window_background_opacity = is_opaque and TRANSLUCENT_OPACITY or OPAQUE_OPACITY
             window:set_config_overrides(overrides)
         end),
     },

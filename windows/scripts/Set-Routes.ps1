@@ -30,7 +30,7 @@ if (-not $isAdmin)
 # ============================================================
 # Load config from external JSON file
 # ============================================================
-$configPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "Set-Routes.config.json"
+$configPath = Join-Path $PSScriptRoot "Set-Routes.config.json"
 if (-not (Test-Path $configPath))
 {
     Write-Host "ERROR: Config file not found at: $configPath" -ForegroundColor Red
@@ -40,8 +40,7 @@ if (-not (Test-Path $configPath))
 $config = Get-Content -Raw $configPath | ConvertFrom-Json
 # ============================================================
 
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$logFile = Join-Path $scriptDir "set-routes.log"
+$logFile = Join-Path $PSScriptRoot "set-routes.log"
 
 function Log
 {
@@ -73,10 +72,14 @@ $internalAdapter = Get-NetAdapter | Where-Object { $_.InterfaceDescription -like
 $publicAdapter = Get-NetAdapter | Where-Object { $_.InterfaceDescription -like $config.PublicAdapter -and $_.Status -eq "Up" } | Select-Object -First 1
 
 if (-not $internalAdapter)
-{ Log "ERROR: Internal adapter ($($config.InternalAdapter)) not found or not connected"; exit 1 
+{
+    Log "ERROR: Internal adapter ($($config.InternalAdapter)) not found or not connected"
+    exit 1
 }
 if (-not $publicAdapter)
-{ Log "ERROR: Public adapter ($($config.PublicAdapter)) not found or not connected"; exit 1 
+{
+    Log "ERROR: Public adapter ($($config.PublicAdapter)) not found or not connected"
+    exit 1
 }
 
 $internalIndex = $internalAdapter.ifIndex

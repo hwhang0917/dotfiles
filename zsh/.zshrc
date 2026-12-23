@@ -4,7 +4,9 @@ ZSH_PLUGIN_DIR="$HOME/.zsh-plugins"
 autoload -Uz compinit
 zmodload zsh/stat zsh/datetime
 local zcompdump="$HOME/.zcompdump"
-if [[ -f "$zcompdump" ]] && (( EPOCHSECONDS - $(zstat +mtime "$zcompdump") < 86400 )); then
+# Full compinit (with its security audit) once a day; cached dump otherwise
+local zcompdump_max_age_seconds=$(( 24 * 60 * 60 ))
+if [[ -f "$zcompdump" ]] && (( EPOCHSECONDS - $(zstat +mtime "$zcompdump") < zcompdump_max_age_seconds )); then
     compinit -C -d "$zcompdump"
 else
     compinit -d "$zcompdump"
@@ -24,9 +26,10 @@ umask 022
 [[ -t 0 ]] && export GPG_TTY=$(tty)
 
 # Dependency Cooldowns
-export UV_EXCLUDE_NEWER="3 days"
-export PIP_UPLOADED_PRIOR_TO="P3D"
-export COOLDOWN_MINUTES=4320
+local cooldown_days=3
+export UV_EXCLUDE_NEWER="$cooldown_days days"
+export PIP_UPLOADED_PRIOR_TO="P${cooldown_days}D"
+export COOLDOWN_MINUTES=$(( cooldown_days * 24 * 60 ))
 # ===================================
 
 # ============ Settings =============

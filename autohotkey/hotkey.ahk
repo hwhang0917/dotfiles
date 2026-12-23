@@ -14,8 +14,6 @@
     Send "{Esc}"
 }
 
-; CapsLock::Ctrl
-
 ; Remap Pause to CapsLock
 Pause::CapsLock
 
@@ -24,9 +22,7 @@ Pause::CapsLock
 {
     ActiveClass := WinGetClass("A")
     WinClassCount := WinGetCount("ahk_class " . ActiveClass)
-    If (WinClassCount = 1)
-        Return
-    Else
+    If (WinClassCount > 1)
     {
         WinMoveBottom("A")
         WinActivate("ahk_class " . ActiveClass)
