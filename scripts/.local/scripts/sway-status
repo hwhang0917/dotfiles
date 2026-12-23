@@ -1,78 +1,78 @@
 #!/bin/sh
 
-if [ ! -f /proc/stat ]; then
-    echo "[ERROR] /proc/stat not found. Linux required." >&2
+# One line of status text for swaybar: date | wifi, memory, cpu, battery.
+# sway's status_command reruns this every second, so it must not sleep.
+
+BATTERY_DIR=/sys/class/power_supply/CMB0
+WIFI_IFACE="wlp1s0"
+# CPU usage is the delta since the previous run, so the last sample is kept here
+CPU_SAMPLE_FILE="/tmp/sway_cpu_last"
+
+die() {
+    echo "[ERROR] $1" >&2
     exit 1
-fi
+}
 
-# Date/time with seconds
-datetime=$(date +'%Y/%m/%d (%a) %H:%M:%S')
-
-# Battery info (CMB0 is your battery)
-bat_path=/sys/class/power_supply/CMB0
-if [ ! -d "$bat_path" ]; then
-    echo "[ERROR] Battery not found at $bat_path." >&2
-    exit 1
-fi
-battery_percent=$(cat "$bat_path/capacity")
-battery_status=$(cat "$bat_path/status")
-
-if [ "$battery_status" = "Charging" ]; then
-    if   [ "$battery_percent" -ge 75 ]; then battery_icon="󰂅"
-    elif [ "$battery_percent" -ge 50 ]; then battery_icon="󰂋"
-    elif [ "$battery_percent" -ge 25 ]; then battery_icon="󰂇"
-    else                                     battery_icon="󰢟"
-    fi
-else
-    if   [ "$battery_percent" -ge 75 ]; then battery_icon="󰁹"
-    elif [ "$battery_percent" -ge 50 ]; then battery_icon="󰂀"
-    elif [ "$battery_percent" -ge 25 ]; then battery_icon="󰁻"
-    else                                     battery_icon="󰂎"
-    fi
-fi
-
-# CPU usage (instant read — no sleep)
-read -r _ user nice system idle iowait irq softirq steal guest guest_nice < /proc/stat
-cpu_total=$((user + nice + system + idle + iowait + irq + softirq + steal))
-cpu_idle=$((idle + iowait))
-state_file="/tmp/sway_cpu_last"
-if [ -f "$state_file" ]; then
-    read -r last_total last_idle < "$state_file"
-    cpu_diff=$((cpu_total - last_total))
-    idle_diff=$((cpu_idle - last_idle))
-    if [ "$cpu_diff" -gt 0 ]; then
-        cpu_percent=$(( (100 * (cpu_diff - idle_diff)) / cpu_diff ))
+# Usage: battery_icon <percent> <status>
+battery_icon() {
+    if [ "$2" = "Charging" ]; then
+        full="󰂅" high="󰂋" low="󰂇" empty="󰢟"
     else
-        cpu_percent=0
+        full="󰁹" high="󰂀" low="󰁻" empty="󰂎"
     fi
-else
-    cpu_percent=0
-fi
-echo "$cpu_total $cpu_idle" > "$state_file"
 
-# Memory usage
-mem_total=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-mem_avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-memory_percent=$(( (100 * (mem_total - mem_avail)) / mem_total ))
+    if   [ "$1" -ge 75 ]; then echo "$full"
+    elif [ "$1" -ge 50 ]; then echo "$high"
+    elif [ "$1" -ge 25 ]; then echo "$low"
+    else                       echo "$empty"
+    fi
+}
 
-# Wi-Fi status
-iface="wlp1s0"
-if [ -d "/sys/class/net/$iface" ]; then
-    operstate=$(cat "/sys/class/net/$iface/operstate")
-    if [ "$operstate" = "up" ]; then
-        ssid=$(iw dev "$iface" link | awk -F': ' '/SSID/ {print $2}')
-        if [ -n "$ssid" ]; then
-            wifi_status="󰖩 $ssid"
-        else
-            wifi_status="󰖪 disconnected"
-        fi
+# Percent of CPU time spent busy since the previous run (0 on the first run)
+cpu_percent() {
+    read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
+    total=$((user + nice + system + idle + iowait + irq + softirq + steal))
+    idle_total=$((idle + iowait))
+
+    last_total=$total last_idle=$idle_total
+    [ -f "$CPU_SAMPLE_FILE" ] && read -r last_total last_idle < "$CPU_SAMPLE_FILE"
+    echo "$total $idle_total" > "$CPU_SAMPLE_FILE"
+
+    total_diff=$((total - last_total))
+    idle_diff=$((idle_total - last_idle))
+    if [ "$total_diff" -gt 0 ]; then
+        echo $(( (100 * (total_diff - idle_diff)) / total_diff ))
     else
-        wifi_status="󰖭 disabled"
+        echo 0
     fi
-else
-    wifi_status="󰖭 disabled"
-fi
+}
 
-# Output with fixed-width formatting (no jitter)
+memory_percent() {
+    awk '/^MemTotal:/ {total = $2} /^MemAvailable:/ {avail = $2}
+         END {print int(100 * (total - avail) / total)}' /proc/meminfo
+}
+
+wifi_status() {
+    if [ "$(cat "/sys/class/net/$WIFI_IFACE/operstate" 2>/dev/null)" != "up" ]; then
+        echo "󰖭 disabled"
+        return
+    fi
+
+    ssid=$(iw dev "$WIFI_IFACE" link | awk -F': ' '/SSID/ {print $2}')
+    if [ -n "$ssid" ]; then
+        echo "󰖩 $ssid"
+    else
+        echo "󰖪 disconnected"
+    fi
+}
+
+[ -f /proc/stat ] || die "/proc/stat not found. Linux required."
+[ -d "$BATTERY_DIR" ] || die "Battery not found at $BATTERY_DIR."
+
+battery_percent=$(cat "$BATTERY_DIR/capacity")
+battery_status=$(cat "$BATTERY_DIR/status")
+
+# Fixed-width fields so the bar doesn't jitter
 printf "%s | %s  󰍛 %3d%%  󰻠 %3d%%  %s %3d%%\n" \
-    "$datetime" "$wifi_status" "$memory_percent" "$cpu_percent" "$battery_icon" "$battery_percent"
+    "$(date +'%Y/%m/%d (%a) %H:%M:%S')" "$(wifi_status)" "$(memory_percent)" "$(cpu_percent)" \
+    "$(battery_icon "$battery_percent" "$battery_status")" "$battery_percent"

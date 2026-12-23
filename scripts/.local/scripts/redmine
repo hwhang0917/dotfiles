@@ -4,7 +4,6 @@
 
 CONFIG="$HOME/.config/redmine.json"
 
-# colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[0;33m'
@@ -14,133 +13,163 @@ BOLD='\033[1m'
 DIM='\033[2m'
 RESET='\033[0m'
 
-# dependency check
-missing=""
-for cmd in jq fzf xmllint curl; do
-    command -v "$cmd" > /dev/null 2>&1 || missing="$missing $cmd"
-done
-if [ -n "$missing" ]; then
-    printf "${RED}${BOLD}ERROR${RESET} Missing dependencies:${YELLOW}%s${RESET}\n" "$missing" >&2
-    exit 1
-fi
+MENU_RULE="────────────────────────────────────────"
+PREVIEW_RULE="──────────────────────────────────"
 
-# config check
-if [ ! -f "$CONFIG" ]; then
-    printf "${RED}${BOLD}ERROR${RESET} Config not found at ${CYAN}%s${RESET}\n\n" "$CONFIG" >&2
-    printf "${BOLD}Create the file with the following structure:${RESET}\n" >&2
-    printf "${DIM}────────────────────────────────────────${RESET}\n" >&2
-    jq -nC '{
+# Usage: die <printf-format> [args...]
+die() {
+    format="$1"
+    shift
+    # shellcheck disable=SC2059  # the format carries colour escapes on purpose
+    printf "${RED}${BOLD}ERROR${RESET} $format\n" "$@" >&2
+    exit 1
+}
+
+rule() {
+    printf "${DIM}%s${RESET}\n" "$MENU_RULE"
+}
+
+require_dependencies() {
+    missing=""
+    for cmd in jq fzf xmllint curl; do
+        command -v "$cmd" > /dev/null 2>&1 || missing="$missing $cmd"
+    done
+    [ -z "$missing" ] || die "Missing dependencies:${YELLOW}%s${RESET}" "$missing"
+}
+
+require_config() {
+    [ -f "$CONFIG" ] && return
+    {
+        printf "${RED}${BOLD}ERROR${RESET} Config not found at ${CYAN}%s${RESET}\n\n" "$CONFIG"
+        printf "${BOLD}Create the file with the following structure:${RESET}\n"
+        rule
+        jq -nC '{
   links: [
     { key: "My Tickets", value: "https://redmine.local/issues.atom?..." }
   ]
-}' >&2
-    printf "${DIM}────────────────────────────────────────${RESET}\n" >&2
+}'
+        rule
+    } >&2
     exit 1
-fi
+}
 
-# select feed
-link_count=$(jq '.links | length' "$CONFIG")
-if [ "$link_count" -eq 0 ]; then
-    printf "${RED}${BOLD}ERROR${RESET} No links found in ${CYAN}%s${RESET}\n" "$CONFIG" >&2
-    exit 1
-fi
+# Usage: feed_field <zero-based index> <key|value>
+feed_field() {
+    jq -r --argjson i "$1" --arg field "$2" '.links[$i][$field] // ""' "$CONFIG"
+}
 
-if [ "$link_count" -eq 1 ]; then
-    selected=$(jq -r '.links[0].key' "$CONFIG")
-else
+# Sets feed_index (zero-based). A single configured feed is picked without asking.
+select_feed() {
+    feed_count=$(jq '.links | length' "$CONFIG")
+    [ "$feed_count" -gt 0 ] || die "No links found in ${CYAN}%s${RESET}" "$CONFIG"
+
+    feed_index=0
+    [ "$feed_count" -eq 1 ] && return
+
     printf "\n${BOLD}Redmine Feeds${RESET}\n"
-    printf "${DIM}────────────────────────────────────────${RESET}\n"
+    rule
     i=0
-    while [ "$i" -lt "$link_count" ]; do
-        printf "  ${CYAN}%d${RESET}  %s\n" "$((i + 1))" "$(jq -r --argjson i "$i" '.links[$i].key' "$CONFIG")"
+    while [ "$i" -lt "$feed_count" ]; do
+        printf "  ${CYAN}%d${RESET}  %s\n" "$((i + 1))" "$(feed_field "$i" key)"
         i=$((i + 1))
     done
-    printf "${DIM}────────────────────────────────────────${RESET}\n"
-    printf "${BOLD}Select [1-%d]:${RESET} " "$link_count"
+    rule
+    printf "${BOLD}Select [1-%d]:${RESET} " "$feed_count"
     read -r pick
     [ -z "$pick" ] && exit 0
     case "$pick" in
-        *[!0-9]*|"") printf "${RED}${BOLD}ERROR${RESET} Invalid selection\n" >&2; exit 1 ;;
+        *[!0-9]*) die "Invalid selection" ;;
     esac
-    if [ "$pick" -lt 1 ] || [ "$pick" -gt "$link_count" ]; then
-        printf "${RED}${BOLD}ERROR${RESET} Invalid selection\n" >&2
-        exit 1
+    if [ "$pick" -lt 1 ] || [ "$pick" -gt "$feed_count" ]; then
+        die "Invalid selection"
     fi
-    selected=$(jq -r --argjson i "$((pick - 1))" '.links[$i].key' "$CONFIG")
-fi
+    feed_index=$((pick - 1))
+}
 
-url=$(jq -r --arg key "$selected" '.links[] | select(.key == $key) | .value' "$CONFIG")
-if [ -z "$url" ]; then
-    printf "${RED}${BOLD}ERROR${RESET} No URL found for '${YELLOW}%s${RESET}'\n" "$selected" >&2
-    exit 1
-fi
+# Usage: fetch_feed <name> <url>   (writes $xml_file)
+fetch_feed() {
+    printf "${DIM}Fetching %s...${RESET}" "$1"
+    curl -sSLk "$2" > "$xml_file" 2>/dev/null
+    printf "\r\033[K"
+    [ -s "$xml_file" ] || die "Failed to fetch feed"
+}
 
-# fetch and parse feed
-printf "${DIM}Fetching %s...${RESET}" "$selected"
+# Usage: entry_field <one-based entry number> <xpath relative to the entry>
+entry_field() {
+    xmllint --xpath 'string((//*[local-name()="entry"])['"$1"']/'"$2"')' "$xml_file" 2>/dev/null
+}
+
+strip_html() {
+    sed 's/<[^>]*>//g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g; s/&quot;/"/g' | sed '/^[[:space:]]*$/d'
+}
+
+# Usage: write_preview <entry number> <title> <author> <updated> <href> <content>
+write_preview() {
+    {
+        printf "${BOLD}%s${RESET}\n\n" "$2"
+        printf "${CYAN}  Author${RESET}   %s\n" "$3"
+        printf "${CYAN}  Updated${RESET}  %s\n" "$4"
+        printf "${BLUE}  URL${RESET}      %s\n\n" "$5"
+        printf "${DIM}%s${RESET}\n" "$PREVIEW_RULE"
+        printf '%s\n' "${6:-No description}"
+    } > "$preview_dir/$1"
+}
+
+# Writes one "title<TAB>href" line per issue to $entries_file and a preview
+# file per issue to $preview_dir, named by entry number.
+parse_feed() {
+    entry_count=$(xmllint --xpath 'count(//*[local-name()="entry"])' "$xml_file" 2>/dev/null)
+    if [ -z "$entry_count" ] || [ "$entry_count" -eq 0 ]; then
+        die "No issues found or failed to parse feed"
+    fi
+
+    i=1
+    while [ "$i" -le "$entry_count" ]; do
+        title=$(entry_field "$i" '*[local-name()="title"]')
+        href=$(entry_field "$i" '*[local-name()="link"]/@href')
+        author=$(entry_field "$i" '*[local-name()="author"]/*[local-name()="name"]')
+        updated=$(entry_field "$i" '*[local-name()="updated"]')
+        content=$(entry_field "$i" '*[local-name()="content"]' | strip_html)
+
+        printf '%s\t%s\n' "$title" "$href" >> "$entries_file"
+        write_preview "$i" "$title" "$author" "$updated" "$href" "$content"
+        i=$((i + 1))
+    done
+}
+
+# Usage: select_issue_url <prompt>   (prints the chosen issue's URL, or nothing)
+select_issue_url() {
+    # fzf's {n} is zero-based; preview files are named from 1
+    fzf \
+        --height=80% \
+        --layout=reverse \
+        --border \
+        --prompt="$1 > " \
+        --with-nth=1 \
+        --delimiter='\t' \
+        --preview="cat $preview_dir/\$(({n}+1))" \
+        --preview-window=right:60%:wrap \
+        --ansi < "$entries_file" | cut -f2
+}
+
+require_dependencies
+require_config
+
+select_feed
+feed_name=$(feed_field "$feed_index" key)
+feed_url=$(feed_field "$feed_index" value)
+[ -n "$feed_url" ] || die "No URL found for '${YELLOW}%s${RESET}'" "$feed_name"
+
 xml_file=$(mktemp)
-preview_dir=$(mktemp -d)
 entries_file=$(mktemp)
-trap 'rm -rf "$xml_file" "$preview_dir" "$entries_file"' EXIT
+preview_dir=$(mktemp -d)
+trap 'rm -rf "$xml_file" "$entries_file" "$preview_dir"' EXIT
 
-curl -sSLk "$url" > "$xml_file" 2>/dev/null
-printf "\r\033[K"
-if [ ! -s "$xml_file" ]; then
-    printf "${RED}${BOLD}ERROR${RESET} Failed to fetch feed\n" >&2
-    exit 1
-fi
+fetch_feed "$feed_name" "$feed_url"
+parse_feed
 
-count=$(xmllint --xpath 'count(//*[local-name()="entry"])' "$xml_file" 2>/dev/null)
-if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-    printf "${RED}${BOLD}ERROR${RESET} No issues found or failed to parse feed\n" >&2
-    exit 1
-fi
+issue_url=$(select_issue_url "$feed_name")
+[ -n "$issue_url" ] || exit 0
 
-i=1
-while [ "$i" -le "$count" ]; do
-    title=$(xmllint --xpath 'string((//*[local-name()="entry"])['"$i"']/*[local-name()="title"])' "$xml_file" 2>/dev/null)
-    href=$(xmllint --xpath 'string((//*[local-name()="entry"])['"$i"']/*[local-name()="link"]/@href)' "$xml_file" 2>/dev/null)
-    author=$(xmllint --xpath 'string((//*[local-name()="entry"])['"$i"']/*[local-name()="author"]/*[local-name()="name"])' "$xml_file" 2>/dev/null)
-    updated=$(xmllint --xpath 'string((//*[local-name()="entry"])['"$i"']/*[local-name()="updated"])' "$xml_file" 2>/dev/null)
-    content=$(xmllint --xpath 'string((//*[local-name()="entry"])['"$i"']/*[local-name()="content"])' "$xml_file" 2>/dev/null | sed 's/<[^>]*>//g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g; s/&quot;/"/g' | sed '/^[[:space:]]*$/d')
-
-    printf '%s\t%s\n' "$title" "$href" >> "$entries_file"
-
-    cat > "$preview_dir/$i" <<PREVIEW
-$(printf '\033[1m%s\033[0m' "$title")
-
-$(printf '\033[0;36m  Author\033[0m   %s' "$author")
-$(printf '\033[0;36m  Updated\033[0m  %s' "$updated")
-$(printf '\033[0;34m  URL\033[0m      %s' "$href")
-
-$(printf '\033[2m──────────────────────────────────\033[0m')
-${content:-No description}
-PREVIEW
-    i=$((i + 1))
-done
-
-# select issue
-choice=$(fzf \
-    --height=80% \
-    --layout=reverse \
-    --border \
-    --prompt="$selected > " \
-    --with-nth=1 \
-    --delimiter='\t' \
-    --preview="cat $preview_dir/\$(({n}+1))" \
-    --preview-window=right:60%:wrap \
-    --ansi < "$entries_file")
-[ -z "$choice" ] && exit 0
-
-issue_url=$(printf '%s' "$choice" | cut -f2)
-
-if [ -n "$issue_url" ]; then
-    printf "\n${GREEN}${BOLD}→${RESET} ${BLUE}%s${RESET}\n" "$issue_url"
-
-    if [ -n "${WSL_DISTRO_NAME:-}" ]; then
-        wsl-browser auto "$issue_url"
-    elif command -v xdg-open >/dev/null 2>&1; then
-        xdg-open "$issue_url"
-    elif command -v open >/dev/null 2>&1; then
-        open "$issue_url"
-    fi
-fi
+printf "\n${GREEN}${BOLD}→${RESET} ${BLUE}%s${RESET}\n" "$issue_url"
+open-url "$issue_url"

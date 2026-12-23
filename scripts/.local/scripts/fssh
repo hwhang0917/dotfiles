@@ -2,25 +2,27 @@
 
 # SSH connection helper with fzf
 
-if ! command -v fzf > /dev/null 2>&1; then
-    echo "[ERROR] fzf is not installed." >&2
-    exit 1
-fi
-if [ ! -f "$HOME/.ssh/config" ]; then
-    echo "[ERROR] No SSH config file found at ~/.ssh/config" >&2
+for dep in fzf; do
+    if ! command -v "$dep" > /dev/null 2>&1; then
+        echo "[ERROR] $dep is not installed." >&2
+        exit 1
+    fi
+done
+ssh_config="$HOME/.ssh/config"
+if [ ! -f "$ssh_config" ]; then
+    echo "[ERROR] No SSH config file found at $ssh_config" >&2
     exit 1
 fi
 
-search_term=""
-[ $# -gt 0 ] && search_term="$1"
+search_term="${1:-}"
 
-host=$(grep "^Host " ~/.ssh/config | grep -v "\*" | cut -d" " -f2- | fzf \
+host=$(grep "^Host " "$ssh_config" | grep -v "\*" | cut -d" " -f2- | fzf \
     --height=40% \
     --layout=reverse \
     --border \
     --prompt="SSH > " \
     --query="$search_term" \
-    --preview="grep -A 2 'Host {}' ~/.ssh/config")
+    --preview="grep -A 2 'Host {}' '$ssh_config'")
 
 if [ -n "$host" ]; then
     echo "[INFO] Connecting to $host..." >&2

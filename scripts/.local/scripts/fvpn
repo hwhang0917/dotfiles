@@ -5,7 +5,7 @@
 log() {
     level="$1"
     shift
-    printf "[%s] %s\n" "$level" "$*"
+    printf "[%s] %s\n" "$level" "$*" >&2
 }
 
 for dep in fzf wg wg-quick; do
@@ -16,6 +16,8 @@ for dep in fzf wg wg-quick; do
 done
 
 conf_dir="/etc/wireguard"
+# Never offered for toggling
+UNMANAGED_IFACE="wg0"
 if [ ! -d "$conf_dir" ]; then
     log "ERROR" "No WireGuard config directory found at $conf_dir"
     exit 1
@@ -26,7 +28,7 @@ active_ifaces=$(sudo wg show interfaces 2>/dev/null)
 
 # if any VPN is active, offer to bring it down first
 if [ -n "$active_ifaces" ]; then
-    filtered_active=$(printf '%s\n' $active_ifaces | grep -vx wg0 | tr '\n' ' ')
+    filtered_active=$(printf '%s\n' $active_ifaces | grep -vx "$UNMANAGED_IFACE" | tr '\n' ' ')
     filtered_active=${filtered_active% }
 
     if [ -n "$filtered_active" ]; then
@@ -47,7 +49,7 @@ fi
 # pick an interface
 selected=$(sudo find "$conf_dir" -maxdepth 1 -name "*.conf" 2>/dev/null | \
     sed 's|.*/||; s/\.conf$//' | \
-    grep -v '^wg0$' | \
+    grep -vx "$UNMANAGED_IFACE" | \
     while read -r iface; do
         if echo "$active_ifaces" | grep -qw "$iface"; then
             echo "$iface [UP]"

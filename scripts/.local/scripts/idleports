@@ -1,18 +1,30 @@
 #!/bin/sh
 
-# idleports - Show available ports in range 3000-3099 (listening ones dimmed)
+# idleports - Show the dev port range as a grid, with listening ports dimmed
+
+FIRST_PORT=3000
+LAST_PORT=3099
+PORTS_PER_ROW=10
+
+DIM='\033[38;5;235m'
+RESET='\033[0m'
 
 if ! command -v ss > /dev/null 2>&1; then
     echo "[ERROR] ss is not installed (iproute2)." >&2
     exit 1
 fi
 
-used=" $(ss -tln | grep -o ':30[0-9]*' | tr -d ':' | sort -u | tr '\n' ' ')"
+# Space-delimited on both sides so " $port " matches whole ports only
+listening_ports=" $(ss -tlnH | awk '{print $4}' | sed 's/.*://' | sort -u | tr '\n' ' ')"
 
-for port in $(seq 3000 3099); do
-    case "$used" in
-        *" $port "*) printf '\033[38;5;235m%s\033[0m  ' "$port" ;;
+printed=0
+for port in $(seq "$FIRST_PORT" "$LAST_PORT"); do
+    case "$listening_ports" in
+        *" $port "*) printf "${DIM}%s${RESET}  " "$port" ;;
         *)           printf '%s  ' "$port" ;;
     esac
-    [ $((port % 10)) -eq 9 ] && printf '\n'
+    printed=$((printed + 1))
+    if [ $((printed % PORTS_PER_ROW)) -eq 0 ]; then
+        printf '\n'
+    fi
 done

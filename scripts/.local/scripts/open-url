@@ -1,0 +1,22 @@
+#!/bin/sh
+
+# Open a URL in the platform's browser
+
+url="${1:-}"
+if [ -z "$url" ]; then
+    echo "Usage: open-url <url>" >&2
+    exit 1
+fi
+
+if [ -n "${WSL_DISTRO_NAME:-}" ]; then
+    exec wsl-browser auto "$url"
+elif command -v xdg-open > /dev/null 2>&1; then
+    exec xdg-open "$url"
+elif command -v open > /dev/null 2>&1; then
+    exec open "$url"
+elif [ -n "${BROWSER:-}" ]; then
+    exec $BROWSER "$url"
+fi
+
+echo "[ERROR] No suitable method found to open URLs." >&2
+exit 1

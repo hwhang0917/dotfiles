@@ -2,14 +2,12 @@
 
 # USQL connection helper with fzf
 
-if ! command -v fzf > /dev/null 2>&1; then
-    echo "[ERROR] fzf is not installed." >&2
-    exit 1
-fi
-if ! command -v usql > /dev/null 2>&1; then
-    echo "[ERROR] usql is not installed." >&2
-    exit 1
-fi
+for dep in fzf usql; do
+    if ! command -v "$dep" > /dev/null 2>&1; then
+        echo "[ERROR] $dep is not installed." >&2
+        exit 1
+    fi
+done
 
 config_file="$HOME/.config/usql/config.yaml"
 if [ ! -f "$config_file" ]; then
@@ -17,7 +15,7 @@ if [ ! -f "$config_file" ]; then
     exit 1
 fi
 
-search_term="$1"
+search_term="${1:-}"
 
 db=$(grep -E '^\s+[a-z_][a-z0-9_]*:\s' "$config_file" | \
     sed 's/^\s*//;s/:\s.*//' | \

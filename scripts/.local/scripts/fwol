@@ -2,27 +2,23 @@
 
 # Wake-on-LAN helper with fzf
 
-if ! command -v fzf > /dev/null 2>&1; then
-    echo "[ERROR] fzf is not installed." >&2
-    exit 1
-fi
-if ! command -v jq > /dev/null 2>&1; then
-    echo "[ERROR] jq is not installed." >&2
-    exit 1
-fi
-if ! command -v wakeonlan > /dev/null 2>&1; then
-    echo "[ERROR] wakeonlan is not installed." >&2
-    exit 1
-fi
+for dep in fzf jq wakeonlan; do
+    if ! command -v "$dep" > /dev/null 2>&1; then
+        echo "[ERROR] $dep is not installed." >&2
+        exit 1
+    fi
+done
 
 config_file="$HOME/.config/fwol.json"
+# Used when the config has no "broadcast" key
+DEFAULT_BROADCAST="192.168.219.255"
 if [ ! -f "$config_file" ]; then
     echo "[ERROR] No fwol config file found at $config_file" >&2
     exit 1
 fi
 
-broadcast=$(jq -r '.broadcast // "192.168.219.255"' "$config_file")
-search_term="$1"
+broadcast=$(jq -r --arg default "$DEFAULT_BROADCAST" '.broadcast // $default' "$config_file")
+search_term="${1:-}"
 
 selection=$(jq -r '.hosts[] | "\(.name)\t\(.mac)"' "$config_file" | \
     fzf \
