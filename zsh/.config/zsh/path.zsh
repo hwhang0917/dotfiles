@@ -35,6 +35,9 @@ path_prepend "$HOME/.gem/ruby/bin"
 # Humanlog
 path_prepend "$HOME/.humanlog/bin"
 
+# Blood
+path_prepend "$HOME/.blood/bin"
+
 #THIS MUST BE AT THE END OF THE FILE FOR SDKMAN TO WORK!!!
 if [[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]]; then
     export SDKMAN_DIR="$HOME/.sdkman"
