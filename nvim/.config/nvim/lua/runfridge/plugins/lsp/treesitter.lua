@@ -15,6 +15,7 @@ local parsers = {
     "tsx",
     "markdown",
     "vue",
+    "blood",
 }
 
 local is_musl = vim.fn.executable("ldd") == 1
@@ -23,8 +24,25 @@ local is_musl = vim.fn.executable("ldd") == 1
 return {
     "nvim-treesitter/nvim-treesitter",
     event = "FileType",
+    -- Must run before the plugin loads: without a filetype, FileType never fires
+    init = function()
+        vim.filetype.add({ extension = { blood = "blood" } })
+    end,
     build = not is_musl and ":TSUpdate" or false,
     config = function()
+        vim.api.nvim_create_autocmd("User", {
+            pattern = "TSUpdate",
+            callback = function()
+                require("nvim-treesitter.parsers").blood = {
+                    install_info = {
+                        url = "https://github.com/anomalyco/tree-sitter-blood",
+                        revision = "53868306130cb4039580b2d12bf9d57684f93ab8",
+                        queries = "queries",
+                    },
+                }
+            end,
+        })
+
         require("nvim-treesitter").setup()
         if not is_musl then
             require("nvim-treesitter").install(parsers, { skip = { installed = true } })
