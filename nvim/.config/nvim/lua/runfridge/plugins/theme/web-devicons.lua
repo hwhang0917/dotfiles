@@ -23,6 +23,12 @@ return {
 					cterm_color = "74",
 					name = "Css",
 				},
+				blood = {
+					icon = "",
+					color = "#dc1f3a",
+					cterm_color = "161",
+					name = "Blood",
+				},
 			},
 		})
 	end,
