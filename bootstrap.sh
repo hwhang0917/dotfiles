@@ -9,9 +9,6 @@ STARSHIP_INSTALL_URL="https://starship.rs/install.sh"
 ZOXIDE_INSTALL_URL="https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh"
 FNM_INSTALL_URL="https://fnm.vercel.app/install"
 
-# Model the claude-model git filter pins ai/.claude/settings.json to
-CLAUDE_CANONICAL_MODEL="fable"
-
 RED='\e[31m'
 GREEN='\e[32m'
 YELLOW='\e[33m'
@@ -372,12 +369,12 @@ setup_git_config() {
 }
 
 # Register the clean filter referenced by .gitattributes. Git filters live in
-# .git/config (not tracked), so this must run per clone to hide local /model
-# switches and Claude Code's reindenting of ai/.claude/settings.json from git.
+# .git/config (not tracked), so this must run per clone to hide local model and
+# effort switches and Claude Code's reindenting of ai/.claude/settings.json from git.
 setup_git_filters() {
     log_step "Registering git clean filters..."
     git -C "$DOTFILES_DIR" config filter.claude-model.clean \
-        "jq --indent 2 '.model = \"$CLAUDE_CANONICAL_MODEL\"'"
+        'jq --indent 2 "del(.model, .effortLevel)"'
     git -C "$DOTFILES_DIR" config filter.claude-model.smudge cat
     log_info "claude-model filter registered"
 }

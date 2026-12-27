@@ -161,13 +161,13 @@ Optionally add `includeIf` for work-specific configs:
 
 ### claude-model git filter
 
-`ai/.claude/settings.json` is tracked, but Claude Code's `/model` command
-rewrites its `model` field on every switch. To keep the file committable while
-ignoring those local model changes, a git [clean filter](https://git-scm.com/docs/gitattributes#_filter)
+`ai/.claude/settings.json` is tracked, but Claude Code rewrites its
+`model` and `effortLevel` fields on every switch. To keep the file committable while
+ignoring those local changes, a git [clean filter](https://git-scm.com/docs/gitattributes#_filter)
 (declared in `.gitattributes`) runs the file through `jq` whenever git reads it,
-pinning `model` to a canonical value and normalizing indentation — your working
-copy keeps whatever model and formatting Claude Code wrote, but git never sees
-the difference. Real edits (plugins, hooks, `effortLevel`) still show and commit
+dropping both fields and normalizing indentation — your working
+copy keeps whatever values and formatting Claude Code wrote, but git never sees
+the difference. Real edits (plugins, hooks) still show and commit
 normally.
 
 Git filters live in `.git/config`, which is **not** cloned, so the filter must be
@@ -176,11 +176,11 @@ manually:
 
 ```bash
 git config filter.claude-model.clean \
-  'jq --indent 2 '\''.model = "fable"'\'''
+  'jq --indent 2 "del(.model, .effortLevel)"'
 git config filter.claude-model.smudge cat
 ```
 
-Until it's registered, git falls back to committing the literal `model` line (no
+Until it's registered, git falls back to committing the literal fields (no
 error, just no filtering).
 
 ## Uninstallation

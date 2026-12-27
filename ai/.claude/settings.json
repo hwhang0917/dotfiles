@@ -1,5 +1,4 @@
 {
-  "model": "fable",
   "hooks": {
     "Notification": [
       {
@@ -63,7 +62,6 @@
       }
     }
   },
-  "effortLevel": "high",
   "feedbackDrafts": "off",
   "tui": "fullscreen",
   "theme": "auto",
